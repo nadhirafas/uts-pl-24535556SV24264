@@ -14,31 +14,43 @@ use Illuminate\Validation\ValidationException;
 
 class LoanController extends Controller
 {
-    // AC1, AC2: pinjam buku
+    // AC1, AC2, AC3: pinjam buku
     public function store(Request $request, Book $book): JsonResponse
     {
         $user = $request->user();
 
-        $loan = DB::transaction(function () use ($user, $book) {
-            // Kunci baris pengguna supaya dua permintaan bersamaan dari
-            // pengguna yang sama tidak bisa sama-sama lolos pemeriksaan batas.
-            User::whereKey($user->id)->lockForUpdate()->first();
+        try {
+            $loan = DB::transaction(function () use ($user, $book) {
+                // Kunci baris pengguna supaya dua permintaan bersamaan dari
+                // pengguna yang sama tidak bisa sama-sama lolos pemeriksaan batas.
+                User::whereKey($user->id)->lockForUpdate()->first();
 
-            if (Loan::where('user_id', $user->id)->count() >= Loan::MAX_ACTIVE) {
-                throw ValidationException::withMessages([
-                    'loan' => 'Batas pinjaman '.Loan::MAX_ACTIVE.' buku sudah tercapai.',
+                if (Loan::where('user_id', $user->id)->count() >= Loan::MAX_ACTIVE) {
+                    throw ValidationException::withMessages([
+                        'loan' => 'Batas pinjaman '.Loan::MAX_ACTIVE.' buku sudah tercapai.',
+                    ]);
+                }
+
+                $now = now();
+
+                return Loan::create([
+                    'user_id' => $user->id,
+                    'book_id' => $book->id,
+                    'borrowed_at' => $now,
+                    'due_at' => $now->copy()->addDays(Loan::LOAN_DAYS),
                 ]);
-            }
-
-            $now = now();
-
-            return Loan::create([
+            });
+        } catch (UniqueConstraintViolationException) {
+            // UNIQUE(book_id) di database menolak pinjaman kedua untuk buku yang sama
+            Log::warning('loan.conflict', [
                 'user_id' => $user->id,
+                'action' => 'meminjam buku',
                 'book_id' => $book->id,
-                'borrowed_at' => $now,
-                'due_at' => $now->copy()->addDays(Loan::LOAN_DAYS),
+                'reason' => 'buku sedang dipinjam',
             ]);
-        });
+
+            return response()->json(['message' => 'Buku sedang dipinjam.'], 409);
+        }
 
         Log::info('loan.created', [
             'user_id' => $user->id,
