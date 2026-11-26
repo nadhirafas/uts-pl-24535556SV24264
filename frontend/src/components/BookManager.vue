@@ -9,6 +9,10 @@ const errors = ref({})
 const message = ref('')
 const search = ref('')
 const loading = ref(false)
+const loans = ref([])
+
+// Batas dari PRD.md; yang berwenang tetap backend (422 jika terlampaui)
+const MAX_LOANS = 3
 
 const form = reactive({
   id: null,
@@ -36,6 +40,27 @@ const latestYear = computed(() => {
   return years.length ? Math.max(...years) : '—'
 })
 
+const loanByBook = computed(() =>
+  Object.fromEntries(loans.value.map((loan) => [loan.book_id, loan]))
+)
+
+function formatDate(iso) {
+  return new Date(iso).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+async function loadLoans() {
+  try {
+    const { data } = await api.get('/loans')
+    loans.value = data.data
+  } catch {
+    message.value = 'Gagal memuat daftar pinjaman.'
+  }
+}
+
 async function load() {
   loading.value = true
   message.value = ''
@@ -43,6 +68,7 @@ async function load() {
   try {
     const { data } = await api.get('/books')
     books.value = data.data
+    await loadLoans()
   } catch {
     message.value = 'Gagal memuat data buku. Coba muat ulang halaman.'
   } finally {
@@ -115,6 +141,36 @@ async function remove(book) {
   } catch {
     message.value = 'Buku gagal dihapus. Silakan coba lagi.'
   }
+}
+
+async function borrow(book) {
+  message.value = ''
+
+  try {
+    await api.post(`/books/${book.id}/loans`)
+  } catch (e) {
+    message.value =
+      e.response?.data?.errors?.loan?.[0] ??
+      e.response?.data?.message ??
+      'Buku gagal dipinjam. Silakan coba lagi.'
+  }
+
+  await loadLoans()
+}
+
+async function giveBack(book) {
+  const loan = loanByBook.value[book.id]
+  if (!loan) return
+
+  message.value = ''
+
+  try {
+    await api.delete(`/loans/${loan.id}`)
+  } catch (e) {
+    message.value = e.response?.data?.message ?? 'Buku gagal dikembalikan.'
+  }
+
+  await loadLoans()
 }
 
 async function logout() {
@@ -224,7 +280,10 @@ onMounted(load)
       <div>
         <div class="eyebrow">THE BOOKSHELF</div>
         <h2 style="margin-top: 5px">Koleksi buku</h2>
-        <p>{{ filteredBooks.length }} buku ditampilkan</p>
+        <p>
+          {{ filteredBooks.length }} buku ditampilkan · Pinjaman aktif Anda:
+          {{ loans.length }} dari {{ MAX_LOANS }}
+        </p>
       </div>
 
       <input
@@ -251,7 +310,12 @@ onMounted(load)
 
         <tbody>
           <tr v-for="book in filteredBooks" :key="book.id">
-            <td>{{ book.title }}</td>
+            <td>
+              {{ book.title }}
+              <span v-if="loanByBook[book.id]" class="year-badge">
+                Dipinjam sampai {{ formatDate(loanByBook[book.id].due_at) }}
+              </span>
+            </td>
             <td>{{ book.author }}</td>
             <td>
               <span v-if="book.year" class="year-badge">{{ book.year }}</span>
@@ -259,6 +323,16 @@ onMounted(load)
             </td>
             <td>
               <div class="table-actions">
+                <button
+                  v-if="loanByBook[book.id]"
+                  type="button"
+                  @click="giveBack(book)"
+                >
+                  Kembalikan
+                </button>
+                <button v-else type="button" @click="borrow(book)">
+                  Pinjam
+                </button>
                 <button type="button" @click="edit(book)">Edit</button>
                 <button
                   type="button"
