@@ -61,4 +61,15 @@ class LoanController extends Controller
 
         return response()->json(['data' => $loan], 201);
     }
+
+    // AC5: daftar pinjaman milik sendiri
+    public function index(Request $request): JsonResponse
+    {
+        $loans = Loan::with('book')
+            ->where('user_id', $request->user()->id)
+            ->orderBy('due_at')
+            ->get();
+
+        return response()->json(['data' => $loans]);
+    }
 }

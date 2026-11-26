@@ -14,4 +14,5 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('books', BookController::class);
 
     Route::post('/books/{book}/loans', [LoanController::class, 'store']);
+    Route::get('/loans', [LoanController::class, 'index']);
 });
