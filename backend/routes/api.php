@@ -15,4 +15,5 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::post('/books/{book}/loans', [LoanController::class, 'store']);
     Route::get('/loans', [LoanController::class, 'index']);
+    Route::delete('/loans/{loan}', [LoanController::class, 'destroy']);
 });

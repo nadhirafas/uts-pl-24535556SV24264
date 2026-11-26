@@ -72,4 +72,32 @@ class LoanController extends Controller
 
         return response()->json(['data' => $loans]);
     }
+
+    // AC6: kembalikan buku (hanya peminjam)
+    public function destroy(Request $request, Loan $loan): JsonResponse
+    {
+        $user = $request->user();
+
+        if ((int) $loan->user_id !== (int) $user->id) {
+            Log::warning('loan.return_denied', [
+                'user_id' => $user->id,
+                'action' => 'mengembalikan buku',
+                'loan_id' => $loan->id,
+                'reason' => 'pengguna bukan peminjam buku ini',
+            ]);
+
+            return response()->json(['message' => 'Hanya peminjam yang boleh mengembalikan buku ini.'], 403);
+        }
+
+        $loan->delete();
+
+        Log::info('loan.returned', [
+            'user_id' => $user->id,
+            'action' => 'mengembalikan buku',
+            'loan_id' => $loan->id,
+            'reason' => 'permintaan DELETE /api/loans/{id} oleh peminjam',
+        ]);
+
+        return response()->json(['message' => 'Buku dikembalikan.']);
+    }
 }
