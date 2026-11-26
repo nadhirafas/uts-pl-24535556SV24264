@@ -1,0 +1,190 @@
+openapi: 3.0.3
+info:
+  title: Pustaka API - Peminjaman Buku
+  version: 1.0.0
+  description: >
+    Endpoint fitur peminjaman buku. Semua endpoint memerlukan token Sanctum
+    (header `Authorization: Bearer <token>`). Aturan: lama pinjam 7 hari,
+    maksimal 3 pinjaman aktif per anggota, satu buku satu peminjam.
+servers:
+  - url: http://localhost:8000/api
+    description: Backend langsung
+  - url: http://localhost:8080/api
+    description: Lewat Nginx frontend
+security:
+  - bearerAuth: []
+paths:
+  /books/{book}/loans:
+    post:
+      summary: Pinjam sebuah buku
+      description: >
+        Jika anggota sudah punya 3 pinjaman aktif, jawabannya 422 (diperiksa
+        lebih dulu). Jika buku sedang dipinjam siapa pun, jawabannya 409.
+      parameters:
+        - $ref: '#/components/parameters/BookId'
+      responses:
+        '201':
+          description: Pinjaman dibuat. `due_at` = `borrowed_at` + 7 hari.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Loan'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: Buku tidak ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Buku sedang dipinjam.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: Buku sedang dipinjam.
+        '422':
+          description: Batas 3 pinjaman aktif sudah tercapai.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: Batas pinjaman 3 buku sudah tercapai.
+                errors:
+                  loan:
+                    - Batas pinjaman 3 buku sudah tercapai.
+  /loans:
+    get:
+      summary: Daftar pinjaman aktif milik pengguna yang login
+      responses:
+        '200':
+          description: Hanya pinjaman milik pengguna yang login, urut jatuh tempo terdekat.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LoanWithBook'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /loans/{loan}:
+    delete:
+      summary: Kembalikan buku
+      description: Hanya peminjam yang boleh mengembalikan. Barisnya dihapus sehingga buku tersedia lagi.
+      parameters:
+        - name: loan
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: ID pinjaman.
+      responses:
+        '200':
+          description: Buku dikembalikan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Buku dikembalikan.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Pengguna bukan peminjam buku ini.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                message: Hanya peminjam yang boleh mengembalikan buku ini.
+        '404':
+          description: Pinjaman tidak ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    BookId:
+      name: book
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: ID buku.
+  responses:
+    Unauthenticated:
+      description: Token tidak ada atau tidak valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Unauthenticated.
+  schemas:
+    Loan:
+      type: object
+      properties:
+        id:
+          type: integer
+        user_id:
+          type: integer
+        book_id:
+          type: integer
+        borrowed_at:
+          type: string
+          format: date-time
+        due_at:
+          type: string
+          format: date-time
+    LoanWithBook:
+      allOf:
+        - $ref: '#/components/schemas/Loan'
+        - type: object
+          properties:
+            book:
+              type: object
+              properties:
+                id:
+                  type: integer
+                title:
+                  type: string
+                author:
+                  type: string
+                year:
+                  type: integer
+                  nullable: true
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
